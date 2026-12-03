@@ -554,7 +554,7 @@ function applyMenu(){
 }
 function logout(){ if(ME)delete ME.uname; ME=null; location.reload(); }
 /* ===== Tự nhận bản CRM mới: tránh tab cũ ghi đè dữ liệu (vd lịch làm) ===== */
-const APP_VERSION='2026-11-17-cy';
+const APP_VERSION='2026-12-03-da';
 async function checkAppVersion(){
   try{
     if(!window.sb) return;
@@ -3579,36 +3579,47 @@ async function loadAll(skipCust){
   const myp = (profs||[]).find(p=>p.id===user.id) || {id:user.id, ten:user.email, role:'sale', quyen:[]};
   ME = {id:user.id, name:myp.ten, role:myp.role, uname:user.id, mail:user.email||'', quyen:myp.quyen||PERMS[user.id]||[]};
   try{ window.ME = ME; }catch(e){}
-  /* Tải SONG SONG tất cả bảng (trước đây tải lần lượt -> rất chậm) */
+  /* VÀO NHẸ — Pha 1: chỉ tải dữ liệu cần cho màn hình chính (khách + ảnh + đơn + việc) -> hiện app nhanh trên gói Free */
   const _SB=(p)=>p.then(r=>r).catch(e=>({data:[],error:e}));
   const _FA=(t,o,a)=>fetchAllRows(t,o,a).catch(()=>[]);
-  const [cs, spdr, ss, imgsr, od, tkr, tgr, mrr] = await Promise.all([
+  const [cs, imgsr, od, tkr] = await Promise.all([
     (skipCust?Promise.resolve(null):fetchCustomersDelta().catch(function(){return [];})),
-    _SB(sb.from('marketing_spend').select('*')),
-    _FA('sale_scores'),
     _SB(sb.from('app_images').select('*')),
     _FA('orders'),
-    _SB(sb.from('tasks').select('*')),
-    _SB(sb.from('sale_targets').select('*')),
-    _SB(sb.from('mkt_reports').select('*'))
+    _SB(sb.from('tasks').select('*'))
   ]);
   if(!skipCust){ const allc = (cs||[]).map(normCust); DATA = allc.filter(c=>!c.da_xoa); TRASH = allc.filter(c=>c.da_xoa); window.__custLoaded=true; }
-  SPEND = ((spdr&&spdr.data)||[]).map(s=>({ngay:(s.ngay||'').slice(0,10), nguon:s.nguon, mkt:s.mkt, chi_phi:Number(s.chi_phi)||0}));
-  MKTREP=[];
-  try{ SCORES = (ss||[]).map(r=>({sale:r.sale, week_start:(r.week_start||'').slice(0,10), score_total:Number(r.score_total)||0, s_speed:Number(r.s_speed)||0, s_needs:Number(r.s_needs)||0, s_product:Number(r.s_product)||0, compliance_flag:!!r.compliance_flag, weaknesses:r.weaknesses||'', worst_quote:r.worst_quote||'', strengths:r.strengths||''})); }catch(e){ SCORES=[]; }
   IMAGES={}; ((imgsr&&imgsr.data)||[]).forEach(r=>IMAGES[r.key]=r.data);
   ORDERS = {};
   (od||[]).forEach(o=>{ const k=String(o.customer_id); (ORDERS[k]=ORDERS[k]||[]).push({id:o.id, ngay:(o.ngay||'').slice(0,10), san_pham:o.san_pham, so_tien:Number(o.so_tien)||0, so_tien_vnd:Number(o.so_tien_vnd)||0}); });
   TASKS = (((tkr&&tkr.data)||[])).map(t=>({id:t.id, owner:t.owner, customer_id:t.customer_id, loai:t.loai, noi_dung:t.noi_dung, han:(t.han||'').slice(0,10), xong:!!t.xong}));
-  TARGETS = {};
-  (((tgr&&tgr.data)||[])).forEach(t=>{ TARGETS[t.owner+'|'+t.thang]=Number(t.muc_tieu)||0; });
-  MREPORTS = []; MTRASH = [];
-  const _mall=(((mrr&&mrr.data)||[])).map(r=>({id:r.id, owner:r.owner, ngay:(r.ngay||'').slice(0,10), ten_page:r.ten_page, camp:r.camp,
-    tien:Number(r.tien)||0, sl_mes:Number(r.sl_mes)||0, so_cmt:Number(r.so_cmt)||0, mes_tt:Number(r.mes_tt)||0, sd_chot:Number(r.sd_chot)||0, da_xoa:!!r.da_xoa}));
-  MREPORTS=_mall.filter(r=>!r.da_xoa); MTRASH=_mall.filter(r=>r.da_xoa);
-  MKTREP = MREPORTS.map(r=>({owner:r.owner, ngay:r.ngay, tien:r.tien, sl_mes:r.sl_mes, so_cmt:r.so_cmt, mes_tt:r.mes_tt, sd_chot:r.sd_chot}));
-  PLEADS=PLEADS||[]; /* pancake_leads tải trễ khi mở mục Khách mới (giảm đơ lúc mở app) */
+  /* giữ biến phụ không undefined cho tới khi Pha 2 tải xong */
+  if(!Array.isArray(SPEND)) SPEND=[]; if(!Array.isArray(SCORES)) SCORES=[]; if(!TARGETS||typeof TARGETS!=='object') TARGETS={}; if(!Array.isArray(MREPORTS)) MREPORTS=[]; if(!Array.isArray(MTRASH)) MTRASH=[]; if(!Array.isArray(MKTREP)) MKTREP=[];
+  _loadSecondary(); /* Pha 2: marketing_spend / sale_scores / sale_targets / mkt_reports (chỉ dùng ở Marketing/Đánh giá/Team) -> tải nền rồi render lại */
+  PLEADS=PLEADS||[]; /* pancake_leads tải trễ khi mở mục Khách mới */
   return true;
+}
+/* Pha 2: tải các bảng phụ, KHÔNG chặn lúc vào app */
+function _loadSecondary(){
+  try{
+    const _SB=(p)=>p.then(r=>r).catch(e=>({data:[],error:e}));
+    const _FA=(t,o,a)=>fetchAllRows(t,o,a).catch(()=>[]);
+    Promise.all([
+      _SB(sb.from('marketing_spend').select('*')),
+      _FA('sale_scores'),
+      _SB(sb.from('sale_targets').select('*')),
+      _SB(sb.from('mkt_reports').select('*'))
+    ]).then(function(res){
+      var spdr=res[0], ss=res[1], tgr=res[2], mrr=res[3];
+      SPEND = ((spdr&&spdr.data)||[]).map(function(s){return {ngay:(s.ngay||'').slice(0,10), nguon:s.nguon, mkt:s.mkt, chi_phi:Number(s.chi_phi)||0};});
+      try{ SCORES = (ss||[]).map(function(r){return {sale:r.sale, week_start:(r.week_start||'').slice(0,10), score_total:Number(r.score_total)||0, s_speed:Number(r.s_speed)||0, s_needs:Number(r.s_needs)||0, s_product:Number(r.s_product)||0, compliance_flag:!!r.compliance_flag, weaknesses:r.weaknesses||'', worst_quote:r.worst_quote||'', strengths:r.strengths||''};}); }catch(e){ SCORES=[]; }
+      TARGETS = {}; (((tgr&&tgr.data)||[])).forEach(function(t){ TARGETS[t.owner+'|'+t.thang]=Number(t.muc_tieu)||0; });
+      var _mall=(((mrr&&mrr.data)||[])).map(function(r){return {id:r.id, owner:r.owner, ngay:(r.ngay||'').slice(0,10), ten_page:r.ten_page, camp:r.camp, tien:Number(r.tien)||0, sl_mes:Number(r.sl_mes)||0, so_cmt:Number(r.so_cmt)||0, mes_tt:Number(r.mes_tt)||0, sd_chot:Number(r.sd_chot)||0, da_xoa:!!r.da_xoa};});
+      MREPORTS=_mall.filter(function(r){return !r.da_xoa;}); MTRASH=_mall.filter(function(r){return r.da_xoa;});
+      MKTREP = MREPORTS.map(function(r){return {owner:r.owner, ngay:r.ngay, tien:r.tien, sl_mes:r.sl_mes, so_cmt:r.so_cmt, mes_tt:r.mes_tt, sd_chot:r.sd_chot};});
+      try{ if(window.renderAll) renderAll(); }catch(e){}
+    }).catch(function(){});
+  }catch(e){}
 }
 /* ---- Việc cần làm / nhắc việc (Supabase) ---- */
 async function addTask(){
